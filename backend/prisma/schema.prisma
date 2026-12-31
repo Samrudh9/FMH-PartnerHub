@@ -1,0 +1,463 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum OrgRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum WorkspaceRole {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+enum PartnershipStage {
+  IDENTIFIED
+  QUALIFYING
+  PROPOSAL
+  NEGOTIATION
+  AGREED
+  CLOSED_LOST
+  ARCHIVED
+}
+
+enum OutreachType {
+  CALL
+  MEETING
+  EMAIL
+  OTHER
+}
+
+enum FollowUpStatus {
+  PENDING
+  COMPLETED
+  CANCELLED
+}
+
+enum ValueCanvasStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+enum WorkspaceStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  REVOKED
+  EXPIRED
+}
+
+enum MilestoneStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  DONE
+  CANCELLED
+}
+
+enum DecisionStatus {
+  PROPOSED
+  APPROVED
+  REJECTED
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  passwordHash String
+  name         String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  refreshSessions      RefreshSession[]
+  organisationMembers  OrganisationMember[]
+  partnershipsCreated  Partnership[]             @relation("PartnershipCreatedBy")
+  partnershipsOwned    Partnership[]             @relation("PartnershipOwner")
+  stageChanges         PartnershipStageHistory[]
+  outreachActivities   OutreachActivity[]
+  followUpsCreated     FollowUp[]                @relation("FollowUpCreatedBy")
+  followUpsAssigned    FollowUp[]                @relation("FollowUpAssignedTo")
+  canvasesCreated      MutualValueCanvas[]       @relation("CanvasCreatedBy")
+  canvasesUpdated      MutualValueCanvas[]       @relation("CanvasUpdatedBy")
+  workspacesCreated    Workspace[]
+  workspaceMemberships WorkspaceMember[]
+  invitationsCreated   WorkspaceInvitation[]     @relation("InvitationCreatedBy")
+  invitationsInvited   WorkspaceInvitation[]     @relation("InvitationInvitedUser")
+  workspaceActivities  WorkspaceActivity[]
+  documentsCreated     WorkspaceDocument[]
+  decisionsCreated     WorkspaceDecision[]       @relation("DecisionCreatedBy")
+  decisionsDecided     WorkspaceDecision[]       @relation("DecisionDecidedBy")
+  milestonesCreated    Milestone[]
+  tasksCreated         Task[]
+  tasksAssigned        Task[]                    @relation("TaskAssignedTo")
+  notifications        Notification[]
+  auditLogs            AuditLog[]
+}
+
+model RefreshSession {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  familyId  String    @db.Uuid
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+}
+
+model Organisation {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String
+  description String?
+  website     String?
+  industry    String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  members             OrganisationMember[]
+  ownedPartnerships   Partnership[]        @relation("PartnershipOwnerOrg")
+  partnerPartnerships Partnership[]        @relation("PartnershipPartnerOrg")
+  outreachActivities  OutreachActivity[]
+  followUps           FollowUp[]
+  assignedTasks       Task[]
+}
+
+model OrganisationMember {
+  id             String   @id @default(uuid()) @db.Uuid
+  organisationId String   @db.Uuid
+  userId         String   @db.Uuid
+  role           OrgRole  @default(MEMBER)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organisationId, userId])
+  @@index([userId])
+}
+
+model Partnership {
+  id                    String           @id @default(uuid()) @db.Uuid
+  title                 String
+  description           String?
+  stage                 PartnershipStage @default(IDENTIFIED)
+  ownerOrganisationId   String           @db.Uuid
+  partnerOrganisationId String?          @db.Uuid
+  createdByUserId       String           @db.Uuid
+  ownerUserId           String           @db.Uuid
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+
+  ownerOrganisation   Organisation              @relation("PartnershipOwnerOrg", fields: [ownerOrganisationId], references: [id], onDelete: Restrict)
+  partnerOrganisation Organisation?             @relation("PartnershipPartnerOrg", fields: [partnerOrganisationId], references: [id], onDelete: Restrict)
+  createdBy           User                      @relation("PartnershipCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  owner               User                      @relation("PartnershipOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  stageHistory        PartnershipStageHistory[]
+  valueCanvas         MutualValueCanvas?
+  workspace           Workspace?
+  outreachActivities  OutreachActivity[]
+  followUps           FollowUp[]
+
+  @@index([ownerOrganisationId])
+  @@index([partnerOrganisationId])
+  @@index([stage])
+}
+
+model PartnershipStageHistory {
+  id              String            @id @default(uuid()) @db.Uuid
+  partnershipId   String            @db.Uuid
+  fromStage       PartnershipStage?
+  toStage         PartnershipStage
+  note            String?
+  changedByUserId String            @db.Uuid
+  createdAt       DateTime          @default(now())
+
+  partnership Partnership @relation(fields: [partnershipId], references: [id], onDelete: Cascade)
+  changedBy   User        @relation(fields: [changedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([partnershipId, createdAt])
+}
+
+model OutreachActivity {
+  id              String       @id @default(uuid()) @db.Uuid
+  organisationId  String?      @db.Uuid
+  partnershipId   String?      @db.Uuid
+  type            OutreachType
+  subject         String
+  notes           String?
+  occurredAt      DateTime
+  createdByUserId String       @db.Uuid
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  organisation Organisation? @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  partnership  Partnership?  @relation(fields: [partnershipId], references: [id], onDelete: Cascade)
+  createdBy    User          @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+  followUps    FollowUp[]
+
+  @@index([organisationId])
+  @@index([partnershipId])
+  @@index([occurredAt])
+}
+
+model FollowUp {
+  id                 String         @id @default(uuid()) @db.Uuid
+  title              String
+  notes              String?
+  dueAt              DateTime?
+  status             FollowUpStatus @default(PENDING)
+  assignedToUserId   String?        @db.Uuid
+  outreachActivityId String?        @db.Uuid
+  organisationId     String?        @db.Uuid
+  partnershipId      String?        @db.Uuid
+  createdByUserId    String         @db.Uuid
+  completedAt        DateTime?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  assignedTo       User?             @relation("FollowUpAssignedTo", fields: [assignedToUserId], references: [id], onDelete: SetNull)
+  createdBy        User              @relation("FollowUpCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  outreachActivity OutreachActivity? @relation(fields: [outreachActivityId], references: [id], onDelete: SetNull)
+  organisation     Organisation?     @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  partnership      Partnership?      @relation(fields: [partnershipId], references: [id], onDelete: Cascade)
+
+  @@index([organisationId])
+  @@index([partnershipId])
+  @@index([assignedToUserId])
+  @@index([status, dueAt])
+}
+
+model MutualValueCanvas {
+  id              String            @id @default(uuid()) @db.Uuid
+  partnershipId   String            @unique @db.Uuid
+  title           String
+  summary         String?
+  status          ValueCanvasStatus @default(DRAFT)
+  contributions   Json
+  objectives      Json
+  resources       Json
+  risks           Json
+  dependencies    Json
+  successCriteria Json
+  createdByUserId String            @db.Uuid
+  updatedByUserId String?           @db.Uuid
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  partnership Partnership @relation(fields: [partnershipId], references: [id], onDelete: Cascade)
+  createdBy   User        @relation("CanvasCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  updatedBy   User?       @relation("CanvasUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+}
+
+model Workspace {
+  id              String          @id @default(uuid()) @db.Uuid
+  partnershipId   String          @unique @db.Uuid
+  name            String
+  description     String?
+  status          WorkspaceStatus @default(ACTIVE)
+  createdByUserId String          @db.Uuid
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  partnership Partnership           @relation(fields: [partnershipId], references: [id], onDelete: Cascade)
+  createdBy   User                  @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+  members     WorkspaceMember[]
+  invitations WorkspaceInvitation[]
+  activities  WorkspaceActivity[]
+  documents   WorkspaceDocument[]
+  decisions   WorkspaceDecision[]
+  milestones  Milestone[]
+
+  @@index([status])
+}
+
+model WorkspaceMember {
+  id          String        @id @default(uuid()) @db.Uuid
+  workspaceId String        @db.Uuid
+  userId      String        @db.Uuid
+  role        WorkspaceRole @default(MEMBER)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([userId])
+}
+
+model WorkspaceInvitation {
+  id              String           @id @default(uuid()) @db.Uuid
+  workspaceId     String           @db.Uuid
+  invitedEmail    String
+  invitedUserId   String?          @db.Uuid
+  role            WorkspaceRole    @default(MEMBER)
+  tokenHash       String           @unique
+  status          InvitationStatus @default(PENDING)
+  expiresAt       DateTime
+  createdByUserId String           @db.Uuid
+  acceptedAt      DateTime?
+  rejectedAt      DateTime?
+  revokedAt       DateTime?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  invitedUser User?     @relation("InvitationInvitedUser", fields: [invitedUserId], references: [id], onDelete: SetNull)
+  createdBy   User      @relation("InvitationCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+
+  @@index([workspaceId, status])
+  @@index([invitedEmail])
+  @@index([invitedUserId])
+}
+
+model WorkspaceActivity {
+  id          String   @id @default(uuid()) @db.Uuid
+  workspaceId String   @db.Uuid
+  actorUserId String?  @db.Uuid
+  action      String
+  entityType  String
+  entityId    String?
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  actor     User?     @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, createdAt])
+}
+
+model WorkspaceDocument {
+  id              String   @id @default(uuid()) @db.Uuid
+  workspaceId     String   @db.Uuid
+  title           String
+  url             String
+  description     String?
+  createdByUserId String   @db.Uuid
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy User      @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+
+  @@index([workspaceId])
+}
+
+model WorkspaceDecision {
+  id              String         @id @default(uuid()) @db.Uuid
+  workspaceId     String         @db.Uuid
+  title           String
+  description     String?
+  status          DecisionStatus @default(PROPOSED)
+  createdByUserId String         @db.Uuid
+  decidedByUserId String?        @db.Uuid
+  decidedAt       DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy User      @relation("DecisionCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  decidedBy User?     @relation("DecisionDecidedBy", fields: [decidedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId])
+}
+
+model Milestone {
+  id              String          @id @default(uuid()) @db.Uuid
+  workspaceId     String          @db.Uuid
+  title           String
+  description     String?
+  dueAt           DateTime?
+  status          MilestoneStatus @default(NOT_STARTED)
+  completedAt     DateTime?
+  createdByUserId String          @db.Uuid
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy User      @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+  tasks     Task[]
+
+  @@index([workspaceId])
+  @@index([status, dueAt])
+}
+
+model Task {
+  id                     String     @id @default(uuid()) @db.Uuid
+  milestoneId            String     @db.Uuid
+  title                  String
+  description            String?
+  status                 TaskStatus @default(TODO)
+  dueAt                  DateTime?
+  assignedToUserId       String?    @db.Uuid
+  assignedOrganisationId String?    @db.Uuid
+  completedAt            DateTime?
+  createdByUserId        String     @db.Uuid
+  createdAt              DateTime   @default(now())
+  updatedAt              DateTime   @updatedAt
+
+  milestone            Milestone     @relation(fields: [milestoneId], references: [id], onDelete: Cascade)
+  assignedTo           User?         @relation("TaskAssignedTo", fields: [assignedToUserId], references: [id], onDelete: SetNull)
+  assignedOrganisation Organisation? @relation(fields: [assignedOrganisationId], references: [id], onDelete: SetNull)
+  createdBy            User          @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+
+  @@index([milestoneId])
+  @@index([assignedToUserId])
+  @@index([status, dueAt])
+}
+
+model Notification {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  type      String
+  title     String
+  message   String
+  data      Json?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+}
+
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  actorUserId String?  @db.Uuid
+  action      String
+  entityType  String
+  entityId    String
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  actor User? @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([actorUserId])
+  @@index([createdAt])
+}
